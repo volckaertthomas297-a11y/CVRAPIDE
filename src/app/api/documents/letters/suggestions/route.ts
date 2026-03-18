@@ -1,0 +1,36 @@
+import { auth } from "@/auth";
+import { jsonError, jsonOk } from "@/lib/server/route-handler";
+import {
+  coverLetterSuggestionRequestSchema,
+  generateDeterministicCoverLetterSuggestion,
+} from "@/modules/documents";
+import { isSameOriginWriteRequest } from "@/modules/shared/server/same-origin";
+
+export async function POST(request: Request) {
+  if (!isSameOriginWriteRequest(request)) {
+    return jsonError("FORBIDDEN", "Origine de requête invalide", 403);
+  }
+
+  const session = await auth();
+
+  if (!session?.user?.id) {
+    return jsonError("UNAUTHORIZED", "Authentification requise", 401);
+  }
+
+  const body = (await request.json()) as Record<string, unknown>;
+  const parsed = coverLetterSuggestionRequestSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return jsonError("VALIDATION_ERROR", "La demande de génération est invalide", 422, {
+      issues: parsed.error.flatten(),
+    });
+  }
+
+  const suggestion = generateDeterministicCoverLetterSuggestion({
+    ...parsed.data,
+    fullName: parsed.data.fullName || session.user.name || "",
+    email: parsed.data.email || session.user.email || "",
+  });
+
+  return jsonOk({ suggestion });
+}
